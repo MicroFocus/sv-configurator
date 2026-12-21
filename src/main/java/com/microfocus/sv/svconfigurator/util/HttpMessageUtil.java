@@ -20,8 +20,8 @@
  */
 package com.microfocus.sv.svconfigurator.util;
 
-import org.apache.http.entity.ContentType;
-import org.apache.http.message.AbstractHttpMessage;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.HttpMessage;
 
 import com.microfocus.sv.svconfigurator.core.impl.processor.Credentials;
 
@@ -38,22 +38,22 @@ public class HttpMessageUtil {
 
     //============================== STATIC METHODS ===========================================
 
-    public static void accept(AbstractHttpMessage m, ContentType ct) {
+    public static void accept(HttpMessage m, ContentType ct) {
         if (ct != null) {
             m.setHeader(KEY_ACCEPT, ct.getMimeType());
         }
     }
 
-    public static void contentType(AbstractHttpMessage m, ContentType ct) {
+    public static void contentType(HttpMessage m, ContentType ct) {
         m.setHeader(KEY_CONTENT_TYPE, ct.getMimeType());
     }
 
-    public static void basicAuthentication(AbstractHttpMessage m, String username, String password) {
+    public static void basicAuthentication(HttpMessage m, String username, String password) {
         String auth = "Basic " + new String(Base64.getEncoder().encodeToString((username + ":" + password).getBytes()));
         m.setHeader(KEY_AUTHORIZATION, auth);
     }
 
-    public static void basicAuthentication(AbstractHttpMessage m, Credentials cred) {
+    public static void basicAuthentication(HttpMessage m, Credentials cred) {
         if (cred.getUsername() == null) {
             return;
         }

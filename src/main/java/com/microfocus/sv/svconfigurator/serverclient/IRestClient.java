@@ -23,7 +23,7 @@ package com.microfocus.sv.svconfigurator.serverclient;
 import java.io.InputStream;
 import java.net.URI;
 
-import org.apache.http.entity.ContentType;
+import org.apache.hc.core5.http.ContentType;
 
 import com.microfocus.sv.svconfigurator.core.impl.exception.CommunicatorException;
 import com.microfocus.sv.svconfigurator.core.impl.processor.ElementStatus;

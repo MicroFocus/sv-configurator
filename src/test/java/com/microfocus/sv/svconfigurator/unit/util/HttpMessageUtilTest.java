@@ -22,8 +22,8 @@ package com.microfocus.sv.svconfigurator.unit.util;
 
 import com.microfocus.sv.svconfigurator.core.impl.processor.Credentials;
 import com.microfocus.sv.svconfigurator.util.HttpMessageUtil;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.entity.ContentType;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.core5.http.ContentType;
 import org.junit.Test;
 
 import java.util.Base64;
@@ -49,7 +49,7 @@ public class HttpMessageUtilTest {
 
     @Test
     public void testAccept() throws Exception {
-        HttpGet get = new HttpGet();
+        HttpGet get = new HttpGet("/");
         HttpMessageUtil.accept(get, ContentType.APPLICATION_XML);
 
         assertEquals("application/xml", get.getLastHeader("Accept").getValue());
@@ -57,7 +57,7 @@ public class HttpMessageUtilTest {
 
     @Test
     public void testContentType() throws Exception {
-        HttpGet get = new HttpGet();
+        HttpGet get = new HttpGet("/");
         HttpMessageUtil.contentType(get, ContentType.APPLICATION_XML);
 
         assertEquals("application/xml", get.getLastHeader("Content-Type").getValue());
@@ -65,7 +65,7 @@ public class HttpMessageUtilTest {
 
     @Test
     public void testBasicAuthentication() throws Exception {
-        HttpGet get = new HttpGet();
+        HttpGet get = new HttpGet("/");
         HttpMessageUtil.basicAuthentication(get, new Credentials("user", "pass"));
 
         String base64 = new String(Base64.getEncoder().encodeToString("user:pass".getBytes()));

@@ -27,20 +27,21 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 
 import com.microfocus.sv.svconfigurator.serverclient.FileInfo;
-import org.apache.http.Header;
-import org.apache.http.HttpEntity;
-import org.apache.http.HttpResponse;
-import org.apache.http.client.HttpClient;
-import org.apache.http.client.methods.HttpDelete;
-import org.apache.http.client.methods.HttpEntityEnclosingRequestBase;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.client.methods.HttpPost;
-import org.apache.http.client.methods.HttpPut;
-import org.apache.http.client.methods.HttpRequestBase;
-import org.apache.http.entity.ContentType;
-import org.apache.http.entity.InputStreamEntity;
-import org.apache.http.entity.StringEntity;
-import org.apache.http.util.EntityUtils;
+import org.apache.commons.io.IOUtils;
+import org.apache.hc.client5.http.classic.HttpClient;
+import org.apache.hc.client5.http.classic.methods.HttpDelete;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.client5.http.classic.methods.HttpPut;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
+import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.InputStreamEntity;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.StatusLine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -139,9 +140,7 @@ public class RestClient implements IRestClient {
 
         HttpMessageUtil.accept(get, accept);
 
-        try {
-            HttpResponse resp = this.exec(get);
-
+        try (ClassicHttpResponse resp = this.exec(get)) {
             this.validateResponse(resp);
 
             return this.jaxbProc.unmasrhall(resp.getEntity().getContent(), resType);
@@ -154,9 +153,7 @@ public class RestClient implements IRestClient {
     public void delete(URI uri) throws CommunicatorException {
         LOG.debug("DELETE " + uri);
         HttpDelete del = new HttpDelete(uri);
-        HttpResponse response;
-        try {
-            response = this.exec(del);
+        try (ClassicHttpResponse response = this.exec(del)) {
             this.validateResponse(response);
             EntityUtils.consumeQuietly(response.getEntity());
         } catch (IOException e) {
@@ -171,23 +168,26 @@ public class RestClient implements IRestClient {
      */
     @Override
     public ElementStatus getStatus(URI uri) throws CommunicatorException {
-        HttpResponse resp = this.get(uri, ContentType.APPLICATION_XML);
-        int status = resp.getStatusLine().getStatusCode();
-        EntityUtils.consumeQuietly(resp.getEntity());
-        if (HttpURLConnection.HTTP_OK == status) {
-            return ElementStatus.PRESENT;
-        } else if (HttpURLConnection.HTTP_BAD_REQUEST == status || HttpURLConnection.HTTP_NOT_FOUND == status) {
-            return ElementStatus.NOT_PRESENT;
-        } else {
-            try {
-                this.validateResponse(resp);
-            } catch (CommunicatorException e){
-                if (e.getStatusCode() == HttpURLConnection.HTTP_FORBIDDEN) {
-                    return ElementStatus.NOT_PRESENT;
+        try (ClassicHttpResponse resp = this.get(uri, ContentType.APPLICATION_XML)) {
+            int status = resp.getCode();
+            EntityUtils.consumeQuietly(resp.getEntity());
+            if (HttpURLConnection.HTTP_OK == status) {
+                return ElementStatus.PRESENT;
+            } else if (HttpURLConnection.HTTP_BAD_REQUEST == status || HttpURLConnection.HTTP_NOT_FOUND == status) {
+                return ElementStatus.NOT_PRESENT;
+            } else {
+                try {
+                    this.validateResponse(resp);
+                } catch (CommunicatorException e){
+                    if (e.getStatusCode() == HttpURLConnection.HTTP_FORBIDDEN) {
+                        return ElementStatus.NOT_PRESENT;
+                    }
+                    throw e;
                 }
-                throw e;
+                return ElementStatus.NOT_PRESENT;
             }
-            return ElementStatus.NOT_PRESENT;
+        } catch (IOException e) {
+            throw new CommunicatorException("Network error: " + e.getLocalizedMessage(), e);
         }
     }
 
@@ -198,43 +198,41 @@ public class RestClient implements IRestClient {
      */
     @Override
     public void pingServer(URI pingUrl) throws CommunicatorException {
-        HttpResponse resp = this.get(pingUrl, ContentType.APPLICATION_XML);
-        int status = resp.getStatusLine().getStatusCode();
-        EntityUtils.consumeQuietly(resp.getEntity());
-        if (HttpURLConnection.HTTP_FORBIDDEN == status) {
-            // SV server returns 403 instead of 401 in case of bad password. Ping endpoint should be without
-            // authorization, so 403 always means bad password. (AFAIK :-)
-            throw new CommunicatorException("Bad username or password.", status);
-        } else {
-            this.validateResponse(resp);
+        try (ClassicHttpResponse resp = this.get(pingUrl, ContentType.APPLICATION_XML)) {
+            int status = resp.getCode();
+            EntityUtils.consumeQuietly(resp.getEntity());
+            if (HttpURLConnection.HTTP_FORBIDDEN == status) {
+                // SV server returns 403 instead of 401 in case of bad password. Ping endpoint should be without
+                // authorization, so 403 always means bad password. (AFAIK :-)
+                throw new CommunicatorException("Bad username or password.", status);
+            } else {
+                this.validateResponse(resp);
+            }
+        } catch (IOException e) {
+            throw new CommunicatorException("Network error: " + e.getLocalizedMessage(), e);
         }
     }
 
     // ============================== PRIVATE METHODS ==========================================
 
-    private void executeStreamSend(HttpEntityEnclosingRequestBase req, InputStream data, long dataLength, ContentType ct) throws CommunicatorException {
+    private void executeStreamSend(HttpUriRequestBase req, InputStream data, long dataLength, ContentType ct) throws CommunicatorException {
         HttpMessageUtil.contentType(req, ct);
 
         req.setEntity(new InputStreamEntity(data, dataLength, ct));
         this.executeSend(req);
     }
 
-    private void executeJaxbSend(HttpEntityEnclosingRequestBase req, Object entity) throws CommunicatorException {
+    private void executeJaxbSend(HttpUriRequestBase req, Object entity) throws CommunicatorException {
         HttpMessageUtil.contentType(req, ContentType.APPLICATION_XML);
 
-        try {
-            String entStr = this.jaxbProc.marshall(entity);
-            req.setEntity(new StringEntity(entStr));
-        } catch (IOException e) {
-            throw new CommunicatorException("Error during entity serialization: " + e.getLocalizedMessage(), e);
-        }
+        String entStr = this.jaxbProc.marshall(entity);
+        req.setEntity(new StringEntity(entStr));
 
         this.executeSend(req);
     }
 
-    private void executeSend(HttpRequestBase req) throws CommunicatorException {
-        try {
-            HttpResponse resp = this.exec(req);
+    private void executeSend(HttpUriRequestBase req) throws CommunicatorException {
+        try (ClassicHttpResponse resp = this.exec(req)) {
             this.validateResponse(resp);
             EntityUtils.consumeQuietly(resp.getEntity());
         } catch (IOException e) {
@@ -242,17 +240,18 @@ public class RestClient implements IRestClient {
         }
     }
 
-    private HttpResponse get(URI uri, ContentType accept) throws CommunicatorException {
+    /**
+     * The caller is responsible for closing the returned response.
+     */
+    private ClassicHttpResponse get(URI uri, ContentType accept) throws CommunicatorException {
         LOG.debug("GET " + uri);
         HttpGet httpget = new HttpGet(uri);
         if (accept != null) {
             HttpMessageUtil.accept(httpget, accept);
         }
 
-        HttpResponse response;
         try {
-            response = this.exec(httpget);
-            return response;
+            return this.exec(httpget);
         } catch (SSLPeerUnverifiedException e) {
             throw new CommunicatorException("Unable to create SSL connection to SV server. " +
                     "This may be caused by SV server running on newer Windows and SVConfigurator with old Java which may not support newer cipher suites required by the server. Detail: " + e.getLocalizedMessage(), e);
@@ -261,15 +260,15 @@ public class RestClient implements IRestClient {
         }
     }
 
-    private void validateResponse(HttpResponse resp) throws CommunicatorException {
-        int status = resp.getStatusLine().getStatusCode();
+    private void validateResponse(ClassicHttpResponse resp) throws CommunicatorException {
+        int status = resp.getCode();
         if (HttpURLConnection.HTTP_OK != status) {
             throw this.createException(resp);
         }
     }
 
-    private CommunicatorException createException(HttpResponse resp) {
-        int status = resp.getStatusLine().getStatusCode();
+    private CommunicatorException createException(ClassicHttpResponse resp) {
+        int status = resp.getCode();
         if (status == 401) {
             return new CommunicatorException("Bad username or password.", status);
         } else if (status == 403) {
@@ -291,11 +290,14 @@ public class RestClient implements IRestClient {
         return new CommunicatorException("Response with error code " + status + " received", status);
     }
 
-    private HttpResponse exec(HttpRequestBase req) throws IOException {
+    /**
+     * The caller is responsible for closing the returned response.
+     */
+    private ClassicHttpResponse exec(HttpUriRequestBase req) throws IOException {
         if (this.cred != null) {
             HttpMessageUtil.basicAuthentication(req, this.cred);
         }
-        return this.client.execute(req);
+        return this.client.executeOpen(null, req, null);
     }
 
     @Override
@@ -305,15 +307,13 @@ public class RestClient implements IRestClient {
         if (accept != null) {
             HttpMessageUtil.accept(httpget, ContentType.APPLICATION_XML);
         }
-        HttpResponse response;
-        try {
-            response = this.exec(httpget);
-            if (response.getStatusLine().getStatusCode() != 200) {
+        try (ClassicHttpResponse response = this.exec(httpget)) {
+            if (response.getCode() != 200) {
                 // close response properly
                 EntityUtils.consumeQuietly(response.getEntity());
-                throw new CommunicatorException(String.format("GET of %s failed: %s", uri, response.getStatusLine()));
+                throw new CommunicatorException(String.format("GET of %s failed: %s", uri, new StatusLine(response)));
             }
-            return EntityUtils.toByteArray(response.getEntity());
+            return readBody(response.getEntity());
         } catch (IOException e) {
             throw new CommunicatorException("Network error: " + e.getLocalizedMessage(), e);
         }
@@ -326,15 +326,13 @@ public class RestClient implements IRestClient {
         if (accept != null) {
             HttpMessageUtil.accept(httpget, ContentType.APPLICATION_XML);
         }
-        HttpResponse response;
-        try {
-            response = this.exec(httpget);
-            if (response.getStatusLine().getStatusCode() != 200) {
+        try (ClassicHttpResponse response = this.exec(httpget)) {
+            if (response.getCode() != 200) {
                 // close response properly
                 EntityUtils.consumeQuietly(response.getEntity());
-                throw new CommunicatorException(String.format("GET of %s failed: %s", uri, response.getStatusLine()));
+                throw new CommunicatorException(String.format("GET of %s failed: %s", uri, new StatusLine(response)));
             }
-            byte[] content = EntityUtils.toByteArray(response.getEntity());
+            byte[] content = readBody(response.getEntity());
 
             Header[] contentDispositionHeaders = response.getHeaders(CONTENT_DISPOSITION);
             if (contentDispositionHeaders == null || contentDispositionHeaders.length == 0) {
@@ -344,6 +342,15 @@ public class RestClient implements IRestClient {
             return new FileInfo(parseFileName(contentDisposition), content);
         } catch (IOException e) {
             throw new CommunicatorException("Network error: " + e.getLocalizedMessage(), e);
+        }
+    }
+
+    private static byte[] readBody(HttpEntity entity) throws IOException {
+        if (entity == null) {
+            return null;
+        }
+        try (InputStream in = entity.getContent()) {
+            return IOUtils.toByteArray(in);
         }
     }
 

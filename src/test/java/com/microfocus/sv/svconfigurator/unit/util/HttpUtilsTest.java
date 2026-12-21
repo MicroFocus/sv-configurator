@@ -21,7 +21,7 @@
 package com.microfocus.sv.svconfigurator.unit.util;
 
 import com.microfocus.sv.svconfigurator.util.HttpUtils;
-import org.apache.http.client.HttpClient;
+import org.apache.hc.client5.http.classic.HttpClient;
 import org.junit.Test;
 
 import static org.junit.Assert.assertNotNull;

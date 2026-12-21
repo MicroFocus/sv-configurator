@@ -41,7 +41,7 @@ import com.microfocus.sv.svconfigurator.core.*;
 import com.microfocus.sv.svconfigurator.core.impl.jaxb.*;
 import com.microfocus.sv.svconfigurator.serverclient.FileInfo;
 import org.apache.commons.io.IOUtils;
-import org.apache.http.entity.ContentType;
+import org.apache.hc.core5.http.ContentType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.Document;
