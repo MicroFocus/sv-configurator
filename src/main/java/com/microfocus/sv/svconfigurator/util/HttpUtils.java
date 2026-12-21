@@ -22,14 +22,17 @@ package com.microfocus.sv.svconfigurator.util;
 
 import java.net.URL;
 import java.security.GeneralSecurityException;
-import java.security.cert.CertificateException;
-import java.security.cert.X509Certificate;
 
-import org.apache.http.client.HttpClient;
-import org.apache.http.conn.scheme.Scheme;
-import org.apache.http.conn.ssl.SSLSocketFactory;
-import org.apache.http.conn.ssl.TrustStrategy;
-import org.apache.http.impl.client.DefaultHttpClient;
+import javax.net.ssl.SSLContext;
+
+import org.apache.hc.client5.http.classic.HttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
+import org.apache.hc.client5.http.ssl.HostnameVerificationPolicy;
+import org.apache.hc.client5.http.ssl.NoopHostnameVerifier;
+import org.apache.hc.client5.http.ssl.TrustAllStrategy;
+import org.apache.hc.core5.ssl.SSLContexts;
 
 import com.microfocus.sv.svconfigurator.core.impl.exception.CommunicatorException;
 import com.microfocus.sv.svconfigurator.core.impl.processor.Credentials;
@@ -47,7 +50,7 @@ public class HttpUtils {
     //============================== STATIC METHODS ===========================================
 
     public static IServerManagementEndpointClient createServerManagementEndpointClient(URL mgmtUri, boolean trustEveryone, Credentials credentials) throws CommunicatorException {
-        HttpClient httpClient = (trustEveryone) ? trustEveryoneSslHttpClient() : new DefaultHttpClient();
+        HttpClient httpClient = (trustEveryone) ? trustEveryoneSslHttpClient() : HttpClients.createDefault();
         IRestClient restClient = new RestClient(credentials, httpClient);
 
         return new ServerManagementEndpointClient(mgmtUri, restClient);
@@ -55,17 +58,17 @@ public class HttpUtils {
 
     public static HttpClient trustEveryoneSslHttpClient() {
         try {
-            SSLSocketFactory socketFactory = new SSLSocketFactory(new TrustStrategy() {
+            SSLContext sslContext = SSLContexts.custom()
+                    .loadTrustMaterial(null, TrustAllStrategy.INSTANCE)
+                    .build();
 
-                public boolean isTrusted(final X509Certificate[] chain, String authType) throws CertificateException {
-                    return true;
-                }
-
-            }, org.apache.http.conn.ssl.SSLSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER);
-
-            DefaultHttpClient client = new DefaultHttpClient();
-            client.getConnectionManager().getSchemeRegistry().register(new Scheme("https", 443, socketFactory));
-            return client;
+            return HttpClients.custom()
+                    .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
+                            .setTlsSocketStrategy(new DefaultClientTlsStrategy(sslContext,
+                                    // CLIENT disables JSSE's built-in endpoint identification so only the no-op verifier applies
+                                    HostnameVerificationPolicy.CLIENT, NoopHostnameVerifier.INSTANCE))
+                            .build())
+                    .build();
         } catch (GeneralSecurityException e) {
             throw new RuntimeException(e);
         }
